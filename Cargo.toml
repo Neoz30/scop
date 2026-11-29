@@ -1,0 +1,15 @@
+[package]
+name = "scop"
+version = "0.1.0"
+edition = "2018"
+
+[dependencies]
+sdl3 = "0.22.1"
+sdl3-sys = {
+	version = "0.7.3",
+	default-features = false,
+	features = ["no-link"]
+}
+vulkano = "0.35.2"
+vulkano-shaders = "0.35.0"
+image = "0.25"
