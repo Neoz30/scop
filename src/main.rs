@@ -13,14 +13,12 @@ use vulkano::command_buffer::{
 };
 use vulkano::device::{
 	Device, DeviceCreateInfo, QueueCreateInfo, QueueFlags,
-	physical::PhysicalDeviceType, DeviceExtensions
+	physical::{PhysicalDevice, PhysicalDeviceType}, DeviceExtensions
 };
 use vulkano::format::Format;
 use vulkano::image::view::ImageView;
 use vulkano::image::{Image, ImageCreateInfo, ImageType, ImageUsage};
-use vulkano::instance::{
-	Instance, InstanceCreateFlags, InstanceCreateInfo, InstanceExtensions
-};
+use vulkano::instance::{Instance, InstanceCreateFlags, InstanceCreateInfo};
 use vulkano::memory::allocator::{
 	AllocationCreateInfo, MemoryTypeFilter, StandardMemoryAllocator
 };
@@ -38,11 +36,10 @@ use vulkano::pipeline::{
 	GraphicsPipeline, PipelineLayout, PipelineShaderStageCreateInfo
 };
 use vulkano::render_pass::{Framebuffer, FramebufferCreateInfo, Subpass};
-use vulkano::swapchain::{Surface, SurfaceApi};
+use vulkano::swapchain::Surface;
 use vulkano::sync::{self, GpuFuture};
 
 use std::convert::{TryFrom, TryInto};
-use std::iter::FromIterator;
 
 mod vs {
 	vulkano_shaders::shader!{
@@ -81,39 +78,14 @@ struct vtx {
 	position: [f32; 2]
 }
 
-use vulkano::VulkanObject;
-
-pub fn main() {
-	let sdl_context = sdl3::init().unwrap();
-	let sdl_vid = sdl_context.video().unwrap();
-	
-	let window = sdl_vid.window("scop", 1280, 720).vulkan().build().unwrap();
-	let enabled_extensions = Surface::required_extensions(&window)
-		.expect("failed to get SDL3 Vulkan extensions");
-
-	let library = VulkanLibrary::new().expect("no vulkan library");
-	let instance = Instance::new(
-		library,
-		InstanceCreateInfo {
-			flags: InstanceCreateFlags::ENUMERATE_PORTABILITY,
-			enabled_extensions: enabled_extensions,
-			..Default::default()
-		},
-	).expect("failed to create instance");
-	let surface = unsafe {
-		Surface::from_window_ref(instance.clone(), &window)
-			.unwrap()
-	};
-	println!("{:?}", enabled_extensions);	
-	let mut canvas = window.into_canvas();
-	let device_extensions = DeviceExtensions {
-		khr_swapchain: true,
-		..DeviceExtensions::empty()
-	};
-	let mut physical_devices = instance
+fn select_graphic_card(
+	instance: &Arc<Instance>,
+	surface: &Arc<Surface>,
+	device_extensions: &DeviceExtensions
+) -> (Arc<PhysicalDevice>, u32) {
+	let tmp = instance
 		.enumerate_physical_devices()
-    	.expect("could not enumerate devices");
-	let physical_device_2 = physical_devices
+		.expect("could not enumerate devices")
 		.filter(|p| p.supported_extensions().contains(&device_extensions))
 		.filter_map(|p| {
 			p.queue_family_properties()
@@ -121,6 +93,7 @@ pub fn main() {
 				.enumerate()
 				.position(|(i, q)| {
 					q.queue_flags.contains(QueueFlags::GRAPHICS)
+						&& p.surface_support(i as u32, &surface).unwrap_or(false)
 				})
 				.map(|q| (p, q as u32))
 		})
@@ -132,22 +105,36 @@ pub fn main() {
 			_ => 4
 		})
 		.expect("no devices available");
-	for dev in instance.enumerate_physical_devices().expect(":)") {
-		println!("\n{}", dev.properties().device_name);
-		for (i, q) in dev.queue_family_properties().iter().enumerate() {
-			println!("{:?}", q.queue_flags);
-			println!("{:?}", dev.surface_support(i as u32, &surface));
-		}
-	}
-	let physical_device = physical_device_2.0;
+	tmp
+}
+
+pub fn main() {
+	let sdl_context = sdl3::init().unwrap();
+	let sdl_vid = sdl_context.video().unwrap();
+	
+	let window = sdl_vid.window("scop", 1280, 720).vulkan().build().unwrap();
+	let library = VulkanLibrary::new().expect("no vulkan library");
+	let required_extensions = Surface::required_extensions(&window)
+		.expect("failed to get SDL3 Vulkan extensions");
+	let instance = Instance::new(
+		library,
+		InstanceCreateInfo {
+			flags: InstanceCreateFlags::ENUMERATE_PORTABILITY,
+			enabled_extensions: required_extensions,
+			..Default::default()
+		},
+	).expect("failed to create instance");
+	let surface = unsafe {
+		Surface::from_window_ref(instance.clone(), &window)
+			.unwrap()
+	};
+	let device_extensions = DeviceExtensions {
+		khr_swapchain: true,
+		..DeviceExtensions::empty()
+	};	
+	let (physical_device, queue_family_index) = select_graphic_card(
+		&instance, &surface, &device_extensions);
 	println!("Selected GPU:\n - {}", physical_device.properties().device_name);
-	let caps = physical_device.surface_capabilities(
-			&surface, Default::default()
-		).expect("failed to get surface capabilities");
-	println!("{:?}", caps);
-	let queue_family_index = physical_device.queue_family_properties().iter()
-		.position(|family| family.queue_flags.contains(QueueFlags::GRAPHICS))
-		.expect("no graphics queue family") as u32;
 	let (device, mut queues) = Device::new(
 			physical_device,
 			DeviceCreateInfo {
@@ -332,6 +319,8 @@ pub fn main() {
 		.unwrap();
 	future.wait(None).unwrap();
 	let buffer_content = buff.read().unwrap();	
+
+	let mut canvas = window.into_canvas();
 
 	canvas.set_draw_color(Color::RGB(0, 255, 255));
 	canvas.clear();
