@@ -45,6 +45,9 @@ use vulkano::{VulkanError, Validated};
 
 use std::convert::{TryFrom, TryInto};
 
+mod loader_obj;
+use loader_obj::{OBJModel, Vector3, Vector2};
+
 mod vs {
 	vulkano_shaders::shader!{
 		ty: "vertex",
@@ -336,7 +339,7 @@ pub fn main() {
 	let render_pass = get_render_pass(device.clone(), &swapchain);
 	let viewport = Viewport {
 			offset: [0.0, 0.0],
-			extent: [1024.0, 1024.0],
+			extent: [dimensions.0 as f32, dimensions.1 as f32],
 			depth_range: 0.0..=1.0
 		};
 	let framebuffers = get_framebuffers(&images, &render_pass);
@@ -367,6 +370,8 @@ pub fn main() {
 	let mut fences: Vec<Option<Arc<FenceSignalFuture<_>>>> =
 		vec![None; frames_in_flight];
 	let mut previous_fence_i = 0;
+
+	let _model = OBJModel::load("models/portal1_cube.obj").unwrap();
 
 	let mut event_pump = sdl_context.event_pump().unwrap();
 	'run: loop {
